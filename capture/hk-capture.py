@@ -18,12 +18,6 @@ from pathlib import Path
 from typing import Any
 
 _SPEC_REF = re.compile(r"specs/[A-Za-z0-9_./-]+\.md")
-_CO_AUTHORED = re.compile(r"^\s*co-authored-by:\s*.+\s*$", re.IGNORECASE)
-_MADE_WITH_CURSOR = re.compile(r"^\s*made-with:\s*cursor\b.*$", re.IGNORECASE)
-
-
-def _drop_commit_trailer_line(line: str) -> bool:
-    return bool(_CO_AUTHORED.match(line) or _MADE_WITH_CURSOR.match(line))
 _SOURCES = {"cursor", "claude_code", "copilot", "git", "local_extractor"}
 _KINDS = {
     "prompt_submit",
@@ -112,17 +106,6 @@ def hook_from_ide_payload(payload: dict[str, Any]) -> dict[str, Any] | None:
     if isinstance(task_id, str) and task_id:
         event["task_id"] = task_id
     return event
-
-
-def strip_cursor_attribution(message: str) -> str:
-    """Remove co-authored-by and Cursor Made-with trailers from commit messages."""
-    kept = [line for line in message.splitlines() if not _drop_commit_trailer_line(line)]
-    if not kept:
-        return message
-    body = "\n".join(kept)
-    if message.endswith("\n"):
-        body += "\n"
-    return body
 
 
 def append_commit_trailers(message: str, active: dict[str, Any]) -> str:
@@ -430,8 +413,6 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_init()
         if command == "prepare-commit-msg" and len(args) >= 2:
             return _cmd_prepare(Path(args[1]))
-        if command == "commit-msg" and len(args) >= 2:
-            return _cmd_commit_msg(Path(args[1]))
         if command == "post-commit":
             return _cmd_post_commit()
         if command == "test":
@@ -488,7 +469,7 @@ def _cmd_init() -> int:
         print("Set core.hooksPath to .githooks")
     else:
         print("Set core.hooksPath to .githooks")
-    for name in ("post-commit", "prepare-commit-msg", "commit-msg"):
+    for name in ("post-commit", "prepare-commit-msg"):
         hook = root / ".githooks" / name
         if hook.is_file() and not os.access(hook, os.X_OK):
             hook.chmod(hook.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
@@ -505,16 +486,7 @@ def _cmd_prepare(path: Path) -> int:
         if isinstance(loaded, dict):
             active = loaded
     message = path.read_text(encoding="utf-8") if path.is_file() else ""
-    message = strip_cursor_attribution(message)
     path.write_text(append_commit_trailers(message, active), encoding="utf-8")
-    return 0
-
-
-def _cmd_commit_msg(path: Path) -> int:
-    message = path.read_text(encoding="utf-8") if path.is_file() else ""
-    cleaned = strip_cursor_attribution(message)
-    if cleaned != message:
-        path.write_text(cleaned, encoding="utf-8")
     return 0
 
 
